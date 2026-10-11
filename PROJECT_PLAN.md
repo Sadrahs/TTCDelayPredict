@@ -1,0 +1,108 @@
+# TTC Delay Predictor: Project Plan
+
+Predict the likelihood and length of TTC delays in Toronto from route/station, time, and weather. Riders get "leave 10 minutes earlier"; city/TTC analysts get hotspots and top delay causes.
+
+**Stack:** Python, pandas, scikit-learn, XGBoost/LightGBM, FastAPI, React, Leaflet, Docker
+
+**Data:** Toronto Open Data (TTC subway, bus, streetcar delay logs) + Environment Canada historical hourly weather
+
+---
+
+## Phases
+
+### Phase 1: Setup (day 1)
+- [x] Create GitHub repo (private: `Sadrahs/TTCDelayPredict`)
+- [x] Create Python venv (`.venv/`)
+- [x] Add `.gitignore` (ignore `data/raw/`)
+- [x] Write README skeleton: problem, goal, planned stack
+
+### Phase 2: Data collection (days 2-3)
+- [ ] Download TTC subway, bus, and streetcar delay CSVs (several years)
+- [ ] Download historical hourly weather
+- [ ] Write `src/data/download.py` so anyone can reproduce it
+
+### Phase 3: Cleaning and EDA (days 4-7)
+- [ ] Standardize columns, fix station name inconsistencies, parse dates/times
+- [ ] Merge weather by nearest hour
+- [ ] In a notebook, answer: worst stations/routes, peak hours, top delay causes, effect of weather and season
+
+### Phase 4: Features (days 8-9)
+- [ ] Hour, day of week, month, holiday flag, rush hour flag
+- [ ] Weather: temperature, snow, rain
+- [ ] Station/route encoding
+- [ ] Lag features (recent delays on the same line)
+
+### Phase 5: Modeling (days 10-15)
+- [ ] Task A (classification): will a delay happen?
+- [ ] Task B (regression): how many minutes?
+- [ ] Baselines first (logistic / linear regression), then random forest and gradient boosting
+- [ ] **Time-based train/test split** (train on earlier years, test on latest), no random shuffling
+- [ ] Metrics: precision/recall/F1 and ROC-AUC for A; MAE for B
+- [ ] Handle imbalance: compare class weights vs. SMOTE
+- [ ] Explain with feature importance / SHAP
+
+### Phase 6: Backend API (days 16-18)
+- [ ] `POST /predict`: route/station + datetime + weather in; delay probability and expected minutes out
+- [ ] `GET /hotspots`: top stations and causes
+- [ ] Pydantic validation
+- [ ] pytest tests
+
+### Phase 7: Front-end (days 19-24)
+- [ ] React app: station/route picker, date/time picker, result card ("62% chance of delay, ~7 min")
+- [ ] Hotspots dashboard (charts)
+- [ ] Toronto map with delay hotspots (Leaflet)
+
+### Phase 8: Deploy and polish (days 25-28)
+- [ ] Dockerfile
+- [ ] Deploy API (Render/Railway) and front-end (Vercel/Netlify)
+- [ ] GitHub Actions to run tests
+- [ ] Final README: screenshots, results table, live link, limitations
+
+---
+
+## Folder structure
+
+```
+ttc-delay-predictor/
+├── README.md
+├── PROJECT_PLAN.md
+├── requirements.txt
+├── Dockerfile
+├── .github/workflows/tests.yml
+├── data/
+│   ├── raw/            # downloaded CSVs (gitignored)
+│   └── processed/      # cleaned, merged data
+├── notebooks/
+│   ├── 01_eda.ipynb
+│   ├── 02_features.ipynb
+│   └── 03_modeling.ipynb
+├── src/
+│   ├── data/
+│   │   ├── download.py
+│   │   └── clean.py
+│   ├── features/
+│   │   └── build_features.py
+│   ├── models/
+│   │   ├── train.py
+│   │   ├── evaluate.py
+│   │   └── saved/      # trained model files
+│   └── api/
+│       ├── main.py
+│       └── schemas.py
+├── tests/
+│   ├── test_clean.py
+│   └── test_api.py
+└── frontend/
+    ├── package.json
+    └── src/
+        ├── components/ (PredictForm, ResultCard, HotspotChart, DelayMap)
+        ├── api.js
+        └── App.jsx
+```
+
+---
+
+## Tips
+- Commit after every phase so the GitHub history shows steady progress.
+- Phases 1-5 alone are already a solid ML project. Post it before the front-end is done.
+- Write the code yourself, so you can explain every line in interviews.
