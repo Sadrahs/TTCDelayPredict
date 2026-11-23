@@ -17,14 +17,14 @@ Predict the likelihood and length of TTC delays in Toronto from route/station, t
 - [x] Write README skeleton: problem, goal, planned stack
 
 ### Phase 2: Data collection (days 2-3)
-- [ ] Download TTC subway, bus, and streetcar delay CSVs (several years)
-- [ ] Download historical hourly weather
-- [ ] Write `src/data/download.py` so anyone can reproduce it
+- [x] Download TTC subway, bus, and streetcar delay CSVs (2022–2024; originals plus CSV exports)
+- [x] Download historical hourly weather (2022–2024; Toronto Pearson, ECCC station 51459)
+- [x] Write `src/data/download.py` so anyone can reproduce it
 
 ### Phase 3: Cleaning and EDA (days 4-7)
-- [ ] Standardize columns, fix station name inconsistencies, parse dates/times
-- [ ] Merge weather by nearest hour
-- [ ] In a notebook, answer: worst stations/routes, peak hours, top delay causes, effect of weather and season
+- [x] Standardize columns, fix station name inconsistencies, parse dates/times (`src/data/clean.py`)
+- [x] Merge weather by nearest hour (plus daily rain/snow totals)
+- [x] In a notebook, answer: worst stations/routes, peak hours, top delay causes, effect of weather and season (`notebooks/01_eda.ipynb`)
 
 ### Phase 4: Features (days 8-9)
 - [ ] Hour, day of week, month, holiday flag, rush hour flag
