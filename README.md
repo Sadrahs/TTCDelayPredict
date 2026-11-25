@@ -6,12 +6,12 @@ The planned rider experience provides advice such as “leave 10 minutes earlier
 
 ## Status
 
-Data collection, cleaning, exploratory analysis, and feature engineering are complete for 2022–2024. Models, API, and frontend are planned; no predictions are available yet. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the roadmap.
+Data collection, cleaning, exploratory analysis, feature engineering, and modeling are complete for 2022–2024. Trained models predict delay probability and typical delay minutes for each route and hour. The API and frontend are planned. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the roadmap.
 
-## Planned stack
+## Stack
 
 - Python, pandas, and scikit-learn for data processing and baseline models
-- XGBoost or LightGBM for gradient boosting
+- LightGBM for gradient boosting, SHAP for explanations, imbalanced-learn for the SMOTE comparison
 - FastAPI and Pydantic for the prediction API
 - React and Leaflet for the interface and hotspot map
 - pytest, Docker, and GitHub Actions for testing and delivery
@@ -31,7 +31,7 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-Use Python 3.11 or newer and install `curl` (included on macOS; available through Linux package managers).
+Use Python 3.11 or newer and install `curl` (included on macOS; available through Linux package managers). On macOS, LightGBM also needs OpenMP: `brew install libomp`.
 
 ## Download the data
 
@@ -119,9 +119,53 @@ Definitions:
 
 All lag features use strictly earlier hours. TTC open data is published monthly, not live, so the deployable model cannot use recent lags. Phase 5 trains with and without them. [`notebooks/02_features.ipynb`](notebooks/02_features.ipynb) checks class balance, calendar and weather signal, lag signal, missing values, and the duration target.
 
-## Modeling approach
+## Train models
 
-Train on 2022–2023 and test on 2024, with no random shuffling. Compare classification baselines for delay occurrence and regression baselines for delay duration before adding more complex models. Report metrics per mode, because bus routes make up 91% of route-hours.
+```sh
+python -m src.models.train
+```
+
+This trains every model in about 9 minutes on a laptop and writes `src/models/saved/` (excluded from Git):
+
+- `delay_classifier.joblib`: Task A, the probability that a route-hour has a delay
+- `delay_minutes.joblib`: Task B, the typical (median) length of a delay
+- `metrics.json`: validation and test metrics for every model, per mode, plus the tuning and imbalance comparisons
+
+Each bundle holds the fitted LightGBM model, its feature list, the category lists for `mode` and `route_key`, and, for Task A, a decision threshold per mode.
+
+**Evaluation is split by time, with no shuffling.** Models are compared, tuned, and given thresholds by fitting on 2022 and validating on 2023. The chosen settings are then refit on 2022–2023 and tested once on 2024. Metrics are reported per mode, because bus routes make up 91% of route-hours. The saved models use the deployable features (calendar, weather, route, 28-day base rates). Recent-delay lags are evaluated but not deployed.
+
+### Results on 2024
+
+Task A: will a route-hour have a delay? PR-AUC is the headline metric because only 4.1% of route-hours are delayed; a random model scores the positive rate.
+
+| Model | PR-AUC | ROC-AUC | Subway PR-AUC | Streetcar PR-AUC | Bus PR-AUC |
+|---|---|---|---|---|---|
+| Positive rate (random model) | 0.041 | 0.500 | 0.252 | 0.083 | 0.034 |
+| Base rate: route's 28-day rate at this hour | 0.157 | 0.754 | 0.478 | 0.180 | 0.084 |
+| Logistic regression | 0.193 | 0.800 | 0.506 | 0.200 | 0.115 |
+| Random forest | 0.199 | 0.810 | 0.520 | 0.206 | 0.118 |
+| **LightGBM (deployed)** | **0.201** | **0.816** | **0.522** | **0.206** | **0.120** |
+| LightGBM without base rates | 0.192 | 0.808 | 0.515 | 0.202 | 0.114 |
+| LightGBM with recent-delay lags | 0.203 | 0.818 | 0.524 | 0.211 | 0.123 |
+
+Task B: how many minutes? One row per delay incident.
+
+| Model | MAE (min) | Median absolute error | Subway MAE | Streetcar MAE | Bus MAE |
+|---|---|---|---|---|---|
+| Global median | 13.2 | 4.0 | 6.4 | 11.2 | 14.9 |
+| Each route's median | 11.5 | 2.0 | 4.2 | 11.3 | 12.8 |
+| Linear regression (log minutes) | 11.6 | 2.9 | 4.3 | 11.5 | 13.0 |
+| Random forest (log minutes) | 11.8 | 3.2 | 4.4 | 11.6 | 13.2 |
+| **LightGBM, L1 loss (deployed)** | **11.2** | **1.9** | **4.3** | **11.1** | **12.4** |
+
+Findings ([`notebooks/03_modeling.ipynb`](notebooks/03_modeling.ipynb)):
+
+- **Delay risk is predictable; delay length mostly is not.** For Task A, the model's PR-AUC is 2 to 3.5 times the positive rate in every mode. For Task B, the best model beats each route's median by only 0.3 minutes. Duration depends on the cause, which is not known in advance.
+- **Probabilities are well calibrated on 2024**, even though the subway delay rate rose from about 19% to 25%. The 28-day base rates track such shifts.
+- **Imbalance: no resampling.** Class weights rank hours equally well but inflate the average probability from 4% to 32%. SMOTE lowers PR-AUC from 0.198 to 0.160 on 2023. The API will show riders a probability, so calibration matters more than a balanced training set.
+- **Route and time of day drive the prediction** (SHAP): the 28-day rates, route, hour, and rush hour, then weekday and holidays. Weather has a small effect per route-hour. In winter rush hours, 10 cm of snow raises predicted risk by about 4% relative, and −20 °C by 6–11%. Recent-delay lags add only 0.002 PR-AUC, so the lack of a live feed costs little.
+- **Thresholds are coarse.** The per-mode F1-optimal threshold flags most subway hours (94% recall, 42% precision), so the API should report probabilities and use the threshold only to mark higher-than-usual risk.
 
 ## Planned API
 
@@ -134,8 +178,11 @@ Train on 2022–2023 and test on 2024, with no random shuffling. Compare classif
 python -m unittest discover -s tests -v
 ```
 
-The tests run offline and cover the downloader, the cleaning rules, the weather merge, holiday rules, the route-hour panel, and leak-free lag features.
+The tests run offline and cover the downloader, the cleaning rules, the weather merge, holiday rules, the route-hour panel, leak-free lag features, the metrics, the time split, SMOTE resampling, and an end-to-end training run on synthetic data.
 
 ## Limitations
 
-Model accuracy, coverage, and practical rider advice remain to be evaluated. Historical incident reporting may be incomplete, and recorded incident duration may differ from an individual rider's added travel time.
+- In evaluation, the 28-day base rates end the hour before each prediction. Open data is published monthly, so in production they can be one to two months old. LightGBM without base rates (PR-AUC 0.192) is the lower bound for that case.
+- The delay-minutes model predicts the median and under-predicts the average by about 9 minutes, because long diversions are not predictable from route, time, and weather. "Leave X minutes earlier" advice needs an upper quantile, not the median.
+- Weather comes from one station (Pearson) and describes conditions there, not across the city.
+- Historical incident reporting may be incomplete, and recorded incident duration may differ from an individual rider's added travel time.

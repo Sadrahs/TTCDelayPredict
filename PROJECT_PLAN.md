@@ -33,13 +33,13 @@ Predict the likelihood and length of TTC delays in Toronto from route/station, t
 - [x] Lag features (recent delays on the same line), built on a route-hour panel (`src/features/build_features.py`, `notebooks/02_features.ipynb`)
 
 ### Phase 5: Modeling (days 10-15)
-- [ ] Task A (classification): will a delay happen?
-- [ ] Task B (regression): how many minutes?
-- [ ] Baselines first (logistic / linear regression), then random forest and gradient boosting
-- [ ] **Time-based train/test split** (train on earlier years, test on latest), no random shuffling
-- [ ] Metrics: precision/recall/F1 and ROC-AUC for A; MAE for B
-- [ ] Handle imbalance: compare class weights vs. SMOTE
-- [ ] Explain with feature importance / SHAP
+- [x] Task A (classification): will a delay happen? (route-hour `delayed`)
+- [x] Task B (regression): how many minutes? (incident `min_delay`)
+- [x] Baselines first (28-day base rate, logistic / linear regression, route median), then random forest and LightGBM
+- [x] **Time-based train/test split** (fit 2022 / validate 2023, refit 2022-2023 / test 2024), no random shuffling
+- [x] Metrics: precision/recall/F1, ROC-AUC and PR-AUC for A; MAE for B; all per mode
+- [x] Handle imbalance: compare class weights vs. SMOTE (chose neither: per-mode thresholds keep probabilities calibrated)
+- [x] Explain with feature importance / SHAP (`src/models/train.py`, `notebooks/03_modeling.ipynb`)
 
 ### Phase 6: Backend API (days 16-18)
 - [ ] `POST /predict`: route/station + datetime + weather in; delay probability and expected minutes out
