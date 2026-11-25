@@ -27,10 +27,10 @@ Predict the likelihood and length of TTC delays in Toronto from route/station, t
 - [x] In a notebook, answer: worst stations/routes, peak hours, top delay causes, effect of weather and season (`notebooks/01_eda.ipynb`)
 
 ### Phase 4: Features (days 8-9)
-- [ ] Hour, day of week, month, holiday flag, rush hour flag
-- [ ] Weather: temperature, snow, rain
-- [ ] Station/route encoding
-- [ ] Lag features (recent delays on the same line)
+- [x] Hour, day of week, month, holiday flag, rush hour flag
+- [x] Weather: temperature, snow, rain
+- [x] Station/route encoding (route key and leak-free 28-day route delay rates)
+- [x] Lag features (recent delays on the same line), built on a route-hour panel (`src/features/build_features.py`, `notebooks/02_features.ipynb`)
 
 ### Phase 5: Modeling (days 10-15)
 - [ ] Task A (classification): will a delay happen?

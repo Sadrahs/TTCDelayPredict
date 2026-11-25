@@ -6,7 +6,7 @@ The planned rider experience provides advice such as “leave 10 minutes earlier
 
 ## Status
 
-Data collection, cleaning, and exploratory analysis are complete for 2022–2024. Features, models, API, and frontend are planned; no predictions are available yet. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the roadmap.
+Data collection, cleaning, exploratory analysis, and feature engineering are complete for 2022–2024. Models, API, and frontend are planned; no predictions are available yet. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the roadmap.
 
 ## Planned stack
 
@@ -92,11 +92,36 @@ This writes `data/processed/delays.parquet` (one row per incident, all three mod
 - Compared with similar hours, snow brings 24% more subway delays and 18% more streetcar delays, and hours at −15 °C or colder bring 30–50% more for every mode. Weather changes how often delays happen, not how long they last.
 - Diversions log very long durations (bus median 68 minutes), which matters for predicting delay minutes.
 
+## Build features
+
+```sh
+python -m src.features.build_features
+```
+
+The delay log records only incidents, so the feature builder creates the "no delay" examples. The unit of prediction is one **route-hour**: a bus or streetcar route, or a subway line, during one clock hour. Outputs in `data/processed/`:
+
+- `features_hourly.parquet`: 4.7M route-hours. Task A target `delayed` is 1 when the hour has an incident with `min_delay > 0`. Delayed hours make up 3.4% for bus routes, 9.7% for streetcar routes, and 20.9% for subway lines.
+- `features_incidents.parquet`: 224k delay incidents with the features of their route-hour. The Task B target is `min_delay`.
+- `feature_report.json`: row counts, positive rates, missing shares, and feature groups.
+
+Definitions:
+
+- **Routes:** 167 bus routes, 14 streetcar routes, and 4 subway lines (YU, BD, SHP, SRT), each with at least 100 delays. Together they cover 98.9% of delays. Incidents logged on `YU/BD` count toward both lines.
+- **Active window:** each route runs from its first delay to its last. A route seen within 30 days of the start or end of the data is treated as active for the whole period, so the SRT ends in July 2023.
+
+| Group | Features | Available when predicting |
+|---|---|---|
+| Calendar | hour, day of week, month, weekend, Ontario holiday (including observed days), rush hour (weekdays 6–9 a.m. and 3–7 p.m.) | Always |
+| Weather | temperature, wind, visibility, rain/snow/freezing flags, extreme cold (≤ −15 °C), day and previous-day rain and snow totals | From a forecast |
+| Route | mode, route key | Always |
+| Base rates | route delay rate over the previous 28 days; same-hour-of-day rate over the previous 28 days | With monthly data refreshes |
+| Recent lags | delays on the route in the previous 1, 3, and 24 hours; delays across the mode in the previous 1 and 3 hours | Only with a live incident feed |
+
+All lag features use strictly earlier hours. TTC open data is published monthly, not live, so the deployable model cannot use recent lags. Phase 5 trains with and without them. [`notebooks/02_features.ipynb`](notebooks/02_features.ipynb) checks class balance, calendar and weather signal, lag signal, missing values, and the duration target.
+
 ## Modeling approach
 
-Train on earlier dates and evaluate on later dates. Compare classification baselines for delay occurrence and regression baselines for delay duration before adding more complex models.
-
-Delay logs record incidents. Defining valid non-delay examples and the prediction time window is required before training a delay-probability classifier. Features must use only information available at prediction time.
+Train on 2022–2023 and test on 2024, with no random shuffling. Compare classification baselines for delay occurrence and regression baselines for delay duration before adding more complex models. Report metrics per mode, because bus routes make up 91% of route-hours.
 
 ## Planned API
 
@@ -109,7 +134,7 @@ Delay logs record incidents. Defining valid non-delay examples and the predictio
 python -m unittest discover -s tests -v
 ```
 
-The tests run offline and cover the downloader, the cleaning rules, and the weather merge.
+The tests run offline and cover the downloader, the cleaning rules, the weather merge, holiday rules, the route-hour panel, and leak-free lag features.
 
 ## Limitations
 
