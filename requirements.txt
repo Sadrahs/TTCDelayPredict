@@ -8,3 +8,7 @@ lightgbm==4.7.0
 imbalanced-learn==0.14.2
 shap==0.54.1
 joblib==1.6.0
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+httpx==0.28.1
+pytest==9.2.0

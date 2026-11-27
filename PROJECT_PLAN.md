@@ -42,10 +42,11 @@ Predict the likelihood and length of TTC delays in Toronto from route/station, t
 - [x] Explain with feature importance / SHAP (`src/models/train.py`, `notebooks/03_modeling.ipynb`)
 
 ### Phase 6: Backend API (days 16-18)
-- [ ] `POST /predict`: route/station + datetime + weather in; delay probability and expected minutes out
-- [ ] `GET /hotspots`: top stations and causes
-- [ ] Pydantic validation
-- [ ] pytest tests
+- [x] `POST /predict`: route + datetime + weather in; delay probability and typical minutes out (`src/api/main.py`, `src/api/predictor.py`)
+- [x] `GET /hotspots`: top stations, routes, and causes, per mode; plus `GET /routes` for the route picker
+- [x] Pydantic validation (`src/api/schemas.py`)
+- [x] pytest tests (`tests/test_api.py`, toy models, runs offline)
+- [x] Lookups for serving: latest 28-day base rates, typical weather, hotspots (`src/api/lookups.py`)
 
 ### Phase 7: Front-end (days 19-24)
 - [ ] React app: station/route picker, date/time picker, result card ("62% chance of delay, ~7 min")
@@ -88,9 +89,12 @@ ttc-delay-predictor/
 │   │   └── saved/      # trained model files
 │   └── api/
 │       ├── main.py
-│       └── schemas.py
+│       ├── schemas.py
+│       ├── predictor.py
+│       └── lookups.py
 ├── tests/
 │   ├── test_clean.py
+│   ├── test_models.py
 │   └── test_api.py
 └── frontend/
     ├── package.json

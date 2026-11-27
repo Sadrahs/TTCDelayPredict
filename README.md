@@ -6,7 +6,7 @@ The planned rider experience provides advice such as “leave 10 minutes earlier
 
 ## Status
 
-Data collection, cleaning, exploratory analysis, feature engineering, and modeling are complete for 2022–2024. Trained models predict delay probability and typical delay minutes for each route and hour. The API and frontend are planned. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the roadmap.
+Data collection, cleaning, exploratory analysis, feature engineering, and modeling are complete for 2022–2024. Trained models predict delay probability and typical delay minutes for each route and hour, served by a FastAPI backend. The frontend is planned. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the roadmap.
 
 ## Stack
 
@@ -167,18 +167,72 @@ Findings ([`notebooks/03_modeling.ipynb`](notebooks/03_modeling.ipynb)):
 - **Route and time of day drive the prediction** (SHAP): the 28-day rates, route, hour, and rush hour, then weekday and holidays. Weather has a small effect per route-hour. In winter rush hours, 10 cm of snow raises predicted risk by about 4% relative, and −20 °C by 6–11%. Recent-delay lags add only 0.002 PR-AUC, so the lack of a live feed costs little.
 - **Thresholds are coarse.** The per-mode F1-optimal threshold flags most subway hours (94% recall, 42% precision), so the API should report probabilities and use the threshold only to mark higher-than-usual risk.
 
-## Planned API
+## Run the API
 
-- `POST /predict`: route/station, datetime, and weather in; delay probability and expected minutes out
-- `GET /hotspots`: locations and causes with the most recorded delays
+```sh
+python -m src.api.lookups          # after training, and after each data refresh
+uvicorn src.api.main:app --reload  # http://127.0.0.1:8000/docs for interactive docs
+```
+
+`src.api.lookups` writes `src/models/saved/api_lookups.json`, which holds three tables the models do not contain:
+
+- **Base rates:** each route's delay rate over the last 28 days of data, overall and by hour of day. The deployed models need them. They are as recent as the latest data (currently 2024-12-31), so refreshing the data updates them without retraining. 179 routes were still running at the end of 2024 and can be predicted; discontinued routes, such as the SRT, cannot.
+- **Typical weather:** median Pearson temperature, wind, and visibility by month and hour, used when a request leaves them out.
+- **Hotspots:** stations, routes, and causes with the most delays in 2022–2024, overall and per mode.
+
+Set `TTC_MODEL_DIR` to load the models and lookups from another folder, and `CORS_ORIGINS` (comma-separated) to restrict which front-end origins may call the API.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /predict` | Delay probability and typical delay length for one route and hour |
+| `GET /routes?mode=` | Routes that can be predicted, with their latest 28-day delay rate |
+| `GET /hotspots?mode=&limit=` | Top stations, routes, and causes (`mode` is `all`, `bus`, `streetcar`, or `subway`; up to 50 rows) |
+| `GET /health` | Readiness and the date of the base rates |
+
+```sh
+curl -X POST localhost:8000/predict -H 'Content-Type: application/json' -d '{
+  "mode": "streetcar", "route": "504", "datetime": "2025-01-15T08:30:00",
+  "weather": {"temp_c": -8, "snow": true, "day_snow_cm": 6}}'
+```
+
+```json
+{
+  "route_key": "streetcar:504", "mode": "streetcar", "route": "504",
+  "hour_start": "2025-01-15T08:00:00-05:00",
+  "delay_probability": 0.1929,
+  "usual_probability": 0.1429,
+  "elevated_risk": true,
+  "risk_threshold": 0.1787,
+  "typical_delay_minutes": 7.9,
+  "weather": {"temp_c": -8.0, "wind_speed_kmh": 15.0, "visibility_km": 24.1, "is_rain": 0,
+              "is_snow": 1, "is_freezing": 0, "is_extreme_cold": 0, "day_rain_mm": 0.0,
+              "day_snow_cm": 6.0, "prev_day_snow_cm": 0.0},
+  "weather_assumed": ["wind_speed_kmh", "visibility_km"],
+  "base_rates_as_of": "2024-12-31"
+}
+```
+
+Request rules:
+
+- `mode` is `bus`, `streetcar`, or `subway`. `route` is a route number or a subway line (`YU`, `BD`, `SHP`), in any letter case. Subway stations are not modeled separately; a station picker should map each station to its line.
+- `datetime` without a UTC offset is Toronto local time. The prediction covers the clock hour containing it. Daylight-saving edge times follow the cleaning rules: times in the spring-forward gap move to the next hour, and repeated fall-back times count as daylight time.
+- Every `weather` field is optional. Missing temperature, wind, or visibility uses the typical value for that month and hour and is listed in `weather_assumed`. Missing rain, snow, and freezing flags and daily totals count as none. The API does not fetch forecasts.
+
+Response fields:
+
+- `delay_probability` is the chance of at least one delay on the route during that hour. `usual_probability` is the route's recent rate at that hour, for comparison.
+- `elevated_risk` is true when the probability reaches the mode's validation F1 threshold. Thresholds are coarse (see the modeling findings), so treat this flag as a hint and rely on the probability.
+- `typical_delay_minutes` is the predicted median length of a delay, if one happens. It is not an upper bound, so it is not yet suitable for "leave X minutes earlier" advice.
+
+The API builds features with the same calendar code as training. Across 300 real route-hours from late 2024, given the same inputs, it reproduces the classifier's probabilities to within 0.0001 (the rounding in the response).
 
 ## Tests
 
 ```sh
-python -m unittest discover -s tests -v
+python -m pytest            # or: python -m unittest discover -s tests -v
 ```
 
-The tests run offline and cover the downloader, the cleaning rules, the weather merge, holiday rules, the route-hour panel, leak-free lag features, the metrics, the time split, SMOTE resampling, and an end-to-end training run on synthetic data.
+The tests run offline and cover the downloader, the cleaning rules, the weather merge, holiday rules, the route-hour panel, leak-free lag features, the metrics, the time split, SMOTE resampling, an end-to-end training run on synthetic data, the API lookups, request time handling (including daylight-saving edges), validation, and every endpoint against toy models.
 
 ## Limitations
 
