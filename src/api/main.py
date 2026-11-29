@@ -3,6 +3,7 @@
   POST /predict   delay probability and typical delay length for a route and hour
   GET  /routes    routes that can be predicted, with their latest 28-day delay rate
   GET  /hotspots  stations, routes, and causes with the most recorded delays
+  GET  /stations  every subway station with its lines, coordinates, and recorded delays
   GET  /health    readiness check
 
 Needs the trained models (python -m src.models.train) and the lookups
@@ -20,8 +21,9 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.lookups import TOP_N
-from src.api.predictor import Predictor, UnknownRoute
-from src.api.schemas import HotspotsResponse, PredictRequest, PredictResponse, RoutesResponse
+from src.api.predictor import MissingLookup, Predictor, UnknownRoute
+from src.api.schemas import (HotspotsResponse, PredictRequest, PredictResponse, RoutesResponse,
+                             StationsResponse)
 from src.models.train import SAVED
 
 
@@ -65,6 +67,14 @@ def create_app(model_dir=None):
                  mode: Literal["all", "bus", "streetcar", "subway"] = "all",
                  limit: int = Query(10, ge=1, le=TOP_N)):
         return predictor(request).hotspots(mode, limit)
+
+    @app.get("/stations", response_model=StationsResponse)
+    def stations(request: Request,
+                 mode: Literal["all", "bus", "streetcar", "subway"] = "all"):
+        try:
+            return predictor(request).stations(mode)
+        except MissingLookup as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
 
     return app
 

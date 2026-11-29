@@ -49,9 +49,10 @@ Predict the likelihood and length of TTC delays in Toronto from route/station, t
 - [x] Lookups for serving: latest 28-day base rates, typical weather, hotspots (`src/api/lookups.py`)
 
 ### Phase 7: Front-end (days 19-24)
-- [ ] React app: station/route picker, date/time picker, result card ("62% chance of delay, ~7 min")
-- [ ] Hotspots dashboard (charts)
-- [ ] Toronto map with delay hotspots (Leaflet)
+- [x] React app: station/route picker, date/time picker, result card ("62% chance of delay, ~7 min") (`frontend/src/components/PredictForm.jsx`, `ResultCard.jsx`)
+- [x] Hotspots dashboard (charts) (`Hotspots.jsx`, `HotspotChart.jsx`)
+- [x] Toronto map with delay hotspots (Leaflet) (`DelayMap.jsx`; station coordinates from TTC GTFS via `src/data/reference.py`, served by `GET /stations`)
+- [x] Vitest tests for the form, result card, chart, and API client
 
 ### Phase 8: Deploy and polish (days 25-28)
 - [ ] Dockerfile
@@ -72,7 +73,8 @@ ttc-delay-predictor/
 ├── .github/workflows/tests.yml
 ├── data/
 │   ├── raw/            # downloaded CSVs (gitignored)
-│   └── processed/      # cleaned, merged data
+│   ├── processed/      # cleaned, merged data
+│   └── reference/      # stations.csv, route_names.csv (committed)
 ├── notebooks/
 │   ├── 01_eda.ipynb
 │   ├── 02_features.ipynb
@@ -80,7 +82,8 @@ ttc-delay-predictor/
 ├── src/
 │   ├── data/
 │   │   ├── download.py
-│   │   └── clean.py
+│   │   ├── clean.py
+│   │   └── reference.py   # station coordinates and route names from GTFS
 │   ├── features/
 │   │   └── build_features.py
 │   ├── models/
@@ -99,8 +102,9 @@ ttc-delay-predictor/
 └── frontend/
     ├── package.json
     └── src/
-        ├── components/ (PredictForm, ResultCard, HotspotChart, DelayMap)
+        ├── components/ (PredictForm, ResultCard, Hotspots, HotspotChart, DelayMap)
         ├── api.js
+        ├── format.js
         └── App.jsx
 ```
 

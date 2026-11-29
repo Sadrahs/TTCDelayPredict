@@ -6,6 +6,10 @@
   typical_weather  median temperature, wind, and visibility by month and hour, used when a
                  request leaves weather out
   hotspots       stations, routes, and causes with the most recorded delays, overall and per mode
+  stations       every subway station with its lines, coordinates, and recorded delays per mode
+                 (for the station picker and the hotspot map)
+
+Route names and station coordinates come from data/reference/ (python -m src.data.reference).
 
 Writes src/models/saved/api_lookups.json. Rerun after each data refresh; retraining is not needed.
 
@@ -19,7 +23,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.data.clean import TZ
+from src.data.clean import LINE_STATIONS, TZ
+from src.data.reference import REFERENCE
 from src.features.build_features import PROCESSED, RATE_WINDOW_DAYS
 from src.models.evaluate import MODES
 from src.models.train import SAVED
@@ -29,12 +34,19 @@ TOP_N = 50  # longest hotspot list the API can return
 NUMERIC_WEATHER = ["temp_c", "wind_speed_kmh", "visibility_km"]
 
 
-def base_rates(panel):
+def base_rates(panel, names=None):
     """Delay rates over the final 28 days of the panel, for routes still active at its end.
 
     Matches the training features: `rate_28d` is the share of delayed hours, and
-    `hour_rates[h]` is the share of delayed hours at local hour h.
+    `hour_rates[h]` is the share of delayed hours at local hour h. `names` is the route-name
+    table; a route without a name for its own mode takes the name of the same number in another
+    mode (a bus replacing a streetcar), else none.
     """
+    named, by_number = {}, {}
+    if names is not None:
+        for row in names.itertuples():
+            named[f"{row.mode}:{row.route}"] = row.name
+            by_number.setdefault(str(row.route), row.name)
     end = panel.hour_utc.max()
     active = panel.groupby("route_key", observed=True).hour_utc.max() == end
     window = panel[panel.route_key.isin(active[active].index)
@@ -45,6 +57,7 @@ def base_rates(panel):
         routes[str(route_key)] = {
             "mode": str(rows["mode"].iloc[0]),
             "route": str(route_key).split(":", 1)[1],
+            "name": named.get(str(route_key), by_number.get(str(route_key).split(":", 1)[1])),
             "rate_28d": round(float(rows.delayed.mean()), 5),
             "hour_rates": [None if np.isnan(r) else round(float(r), 5) for r in by_hour],
         }
@@ -111,15 +124,52 @@ def hotspots(delays):
     return result
 
 
-def build(panel, hourly, delays):
-    return {"base_rates": base_rates(panel), "typical_weather": typical_weather(hourly),
-            "hotspots": hotspots(delays)}
+def station_delays(delays, reference):
+    """Each reference station with its lines, coordinates, and delay totals per mode.
+
+    {"stations": [{station, lines, lat, lon}], "lines": {line: [stations in track order]},
+    "delays": {mode: {station: {delays, delay_minutes, median_minutes, top_cause}}}}. Stations
+    with no delays for a mode are left out of that mode's table.
+    """
+    delays = delays[(delays.min_delay.fillna(0) > 0) & delays.station.notna()]
+    delays = delays.assign(min_delay=delays.min_delay.astype(int))
+    known = set(reference.station)
+    unknown = set(delays.station) - known
+    if unknown:
+        raise ValueError(f"Stations missing from the reference table: {sorted(unknown)}")
+    stations = [{"station": r.station, "lines": r.lines.split("/"), "lat": float(r.lat),
+                 "lon": float(r.lon)} for r in reference.itertuples()]
+    tables = {}
+    for mode in ["all", *MODES]:
+        d = delays if mode == "all" else delays[delays["mode"] == mode]
+        ranked = _ranked(d, "station", n=len(known))
+        tables[mode] = {row.pop("station"): row for row in ranked}
+    lines = {line: [s for s in order if s in known] for line, order in LINE_STATIONS.items()}
+    return {"stations": stations, "lines": lines, "delays": tables}
+
+
+def load_reference(folder=REFERENCE):
+    """The station and route-name tables, or (None, None) when they have not been built."""
+    folder = Path(folder)
+    if not (folder / "stations.csv").exists():
+        return None, None
+    return (pd.read_csv(folder / "stations.csv"),
+            pd.read_csv(folder / "route_names.csv", dtype=str))
+
+
+def build(panel, hourly, delays, stations=None, names=None):
+    lookups = {"base_rates": base_rates(panel, names), "typical_weather": typical_weather(hourly),
+               "hotspots": hotspots(delays)}
+    if stations is not None:
+        lookups["stations"] = station_delays(delays, stations)
+    return lookups
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--processed-dir", type=Path, default=PROCESSED)
+    parser.add_argument("--reference-dir", type=Path, default=REFERENCE)
     parser.add_argument("--out-dir", type=Path, default=SAVED)
     args = parser.parse_args()
     folder = args.processed_dir.resolve()
@@ -129,7 +179,11 @@ def main():
     delays = pd.read_parquet(folder / "delays.parquet",
                              columns=["mode", "route", "station", "cause", "min_delay",
                                       "datetime_local"])
-    lookups = build(panel, hourly, delays)
+    stations, names = load_reference(args.reference_dir)
+    if stations is None:
+        parser.error(f"No reference tables in {args.reference_dir}; run python -m "
+                     "src.data.reference first")
+    lookups = build(panel, hourly, delays, stations, names)
     out = args.out_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     (out / LOOKUPS_FILE).write_text(json.dumps(lookups, indent=1) + "\n")

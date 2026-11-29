@@ -6,7 +6,7 @@ The planned rider experience provides advice such as “leave 10 minutes earlier
 
 ## Status
 
-Data collection, cleaning, exploratory analysis, feature engineering, and modeling are complete for 2022–2024. Trained models predict delay probability and typical delay minutes for each route and hour, served by a FastAPI backend. The frontend is planned. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the roadmap.
+Data collection, cleaning, exploratory analysis, feature engineering, and modeling are complete for 2022–2024. Trained models predict delay probability and typical delay minutes for each route and hour, served by a FastAPI backend, with a React front-end for checking a trip and exploring delay hotspots on a map. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the roadmap.
 
 ## Stack
 
@@ -167,10 +167,21 @@ Findings ([`notebooks/03_modeling.ipynb`](notebooks/03_modeling.ipynb)):
 - **Route and time of day drive the prediction** (SHAP): the 28-day rates, route, hour, and rush hour, then weekday and holidays. Weather has a small effect per route-hour. In winter rush hours, 10 cm of snow raises predicted risk by about 4% relative, and −20 °C by 6–11%. Recent-delay lags add only 0.002 PR-AUC, so the lack of a live feed costs little.
 - **Thresholds are coarse.** The per-mode F1-optimal threshold flags most subway hours (94% recall, 42% precision), so the API should report probabilities and use the threshold only to mark higher-than-usual risk.
 
+## Reference data
+
+```sh
+python -m src.data.reference
+```
+
+This downloads the TTC GTFS schedule feed ([Toronto Open Data](https://open.toronto.ca/dataset/ttc-routes-and-schedules/), about 30 MB, to `data/raw/gtfs/`) and writes two small tables that are committed to the repository, so the steps below work without the download:
+
+- `data/reference/stations.csv`: all 75 canonical stations with their lines and coordinates. Each point is the mean of the GTFS stops named after the station (platforms and bus bays), which all lie within a few hundred metres of each other. Stations renamed since 2024 match their new names (TMU is Dundas, Cedarvale is Eglinton West). Line 3 closed in July 2023: McCowan and Midland use the bus stops that still carry their names, and Ellesmere, which has none, uses a fixed approximate point.
+- `data/reference/route_names.csv`: public names such as "504 King". A bus route with no bus name takes the name of the same number in another mode (shuttle buses replacing a streetcar). 176 of the 179 predictable routes have a name.
+
 ## Run the API
 
 ```sh
-python -m src.api.lookups          # after training, and after each data refresh
+python -m src.api.lookups          # after training, after each data refresh, or a reference update
 uvicorn src.api.main:app --reload  # http://127.0.0.1:8000/docs for interactive docs
 ```
 
@@ -179,14 +190,16 @@ uvicorn src.api.main:app --reload  # http://127.0.0.1:8000/docs for interactive 
 - **Base rates:** each route's delay rate over the last 28 days of data, overall and by hour of day. The deployed models need them. They are as recent as the latest data (currently 2024-12-31), so refreshing the data updates them without retraining. 179 routes were still running at the end of 2024 and can be predicted; discontinued routes, such as the SRT, cannot.
 - **Typical weather:** median Pearson temperature, wind, and visibility by month and hour, used when a request leaves them out.
 - **Hotspots:** stations, routes, and causes with the most delays in 2022–2024, overall and per mode.
+- **Stations:** every subway station with its lines, coordinates, and delay totals per mode, plus each line's stations in track order, for the station picker and the map.
 
 Set `TTC_MODEL_DIR` to load the models and lookups from another folder, and `CORS_ORIGINS` (comma-separated) to restrict which front-end origins may call the API.
 
 | Endpoint | Purpose |
 |---|---|
 | `POST /predict` | Delay probability and typical delay length for one route and hour |
-| `GET /routes?mode=` | Routes that can be predicted, with their latest 28-day delay rate |
+| `GET /routes?mode=` | Routes that can be predicted, with their public name and latest 28-day delay rate |
 | `GET /hotspots?mode=&limit=` | Top stations, routes, and causes (`mode` is `all`, `bus`, `streetcar`, or `subway`; up to 50 rows) |
+| `GET /stations?mode=` | All 75 stations with lines, coordinates, and recorded delays for the mode (zero when none) |
 | `GET /health` | Readiness and the date of the base rates |
 
 ```sh
@@ -226,13 +239,29 @@ Response fields:
 
 The API builds features with the same calendar code as training. Across 300 real route-hours from late 2024, given the same inputs, it reproduces the classifier's probabilities to within 0.0001 (the rounding in the response).
 
+## Front-end
+
+The React app in `frontend/` needs Node.js 20 or newer. Start the API first, then:
+
+```sh
+cd frontend
+npm install
+npm run dev        # http://localhost:5173, forwards /api to the API at 127.0.0.1:8000
+```
+
+- **Trip check** (`#/`): choose a bus or streetcar route, or a subway station (interchanges ask for the line), a date and time, and optional weather. The result shows the chance of a delay during that hour against the route's usual rate, the "elevated risk" hint, the typical (median) delay length, and which weather values were assumed.
+- **Hotspots** (`#/hotspots`): for all modes or one mode, totals, a Leaflet map of delays by station (circle area is the count), and ranked bars for stations, routes, and causes. Hovering or focusing a bar or circle shows details, and every chart has a table view.
+
+The map uses OpenStreetMap's standard tiles, which suit light use with attribution. For a busy deployment, set `VITE_TILE_URL` to another tile provider. `npm run build` writes a static site to `frontend/dist/`; set `VITE_API_URL` to the deployed API's URL (see `frontend/.env.example`).
+
 ## Tests
 
 ```sh
 python -m pytest            # or: python -m unittest discover -s tests -v
+cd frontend && npm test     # front-end (Vitest)
 ```
 
-The tests run offline and cover the downloader, the cleaning rules, the weather merge, holiday rules, the route-hour panel, leak-free lag features, the metrics, the time split, SMOTE resampling, an end-to-end training run on synthetic data, the API lookups, request time handling (including daylight-saving edges), validation, and every endpoint against toy models.
+The Python tests run offline and cover the downloader, the cleaning rules, the weather merge, holiday rules, the route-hour panel, leak-free lag features, the metrics, the time split, SMOTE resampling, an end-to-end training run on synthetic data, GTFS stop-to-station matching, the API lookups, request time handling (including daylight-saving edges), validation, and every endpoint against toy models. The front-end tests cover the display helpers, the API client's error handling, the trip form (including the station-to-line mapping), the result card, and the bar chart.
 
 ## Limitations
 

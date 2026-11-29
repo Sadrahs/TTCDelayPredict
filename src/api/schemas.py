@@ -64,6 +64,7 @@ class Route(BaseModel):
     route_key: str
     mode: Mode
     route: str
+    name: str | None = Field(None, description="Public route name from the TTC schedule feed")
     rate_28d: float
 
 
@@ -96,6 +97,25 @@ class CauseHotspot(BaseModel):
     share: float
     delay_minutes: int
     median_minutes: float
+
+
+class Station(BaseModel):
+    station: str
+    lines: list[str] = Field(description="Subway line codes serving the station")
+    lat: float
+    lon: float
+    delays: int = Field(description="Recorded delays at the station for the chosen mode")
+    delay_minutes: int
+    median_minutes: float | None
+    top_cause: str | None
+
+
+class StationsResponse(BaseModel):
+    mode: Mode | Literal["all"]
+    period_start: str
+    period_end: str
+    lines: dict[str, list[str]] = Field(description="Stations on each subway line, end to end")
+    stations: list[Station]
 
 
 class HotspotsResponse(BaseModel):

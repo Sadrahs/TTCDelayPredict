@@ -40,6 +40,16 @@ def toy_delays():
     })
 
 
+def toy_reference():
+    stations = pd.DataFrame({"station": ["KENNEDY", "BLOOR-YONGE", "DUFFERIN", "UNION"],
+                             "lines": ["BD/SRT", "YU/BD", "BD", "YU"],
+                             "lat": [43.73, 43.67, 43.66, 43.65],
+                             "lon": [-79.26, -79.39, -79.43, -79.38]})
+    names = pd.DataFrame({"mode": ["bus", "subway", "streetcar"], "route": ["29", "YU", "7"],
+                          "name": ["Dufferin", "Line 1 (Yonge-University)", "Seven"]})
+    return stations, names
+
+
 def lookup_panel():
     """Hourly panel rows for the last weeks of 2024; bus:7 stops running on Dec 1."""
     hours = pd.date_range("2024-11-01", "2025-01-01", freq="h", tz="UTC", inclusive="left")
@@ -103,6 +113,24 @@ class LookupTests(unittest.TestCase):
                                      "median_minutes": 15.0, "share": 0.5})
         self.assertEqual(spots["bus"]["routes"][0]["top_cause"], "Mechanical")
 
+    def test_route_names(self):
+        rates = lookups.base_rates(lookup_panel(), toy_reference()[1])["routes"]
+        self.assertEqual(rates["bus:29"]["name"], "Dufferin")
+        self.assertEqual(rates["subway:YU"]["name"], "Line 1 (Yonge-University)")
+        self.assertIsNone(lookups.base_rates(lookup_panel())["routes"]["bus:29"]["name"])
+
+    def test_station_delays(self):
+        table = lookups.station_delays(toy_delays(), toy_reference()[0])
+        self.assertEqual(table["stations"][0], {"station": "KENNEDY", "lines": ["BD", "SRT"],
+                                                "lat": 43.73, "lon": -79.26})
+        self.assertEqual(table["delays"]["all"]["BLOOR-YONGE"]["delays"], 2)
+        self.assertEqual(set(table["delays"]["bus"]), {"DUFFERIN"})
+        self.assertNotIn("KENNEDY", table["delays"]["all"])  # its only incident was 0 minutes
+
+    def test_station_delays_reject_unknown_stations(self):
+        with self.assertRaises(ValueError):
+            lookups.station_delays(toy_delays(), toy_reference()[0].drop(index=1))  # BLOOR-YONGE
+
 
 class ApiTests(unittest.TestCase):
     @classmethod
@@ -124,7 +152,7 @@ class ApiTests(unittest.TestCase):
         joblib.dump({**common, "model": regressor}, folder / "delay_minutes.joblib")
         panel["hour_utc"] = panel.datetime_local.dt.tz_convert("UTC")
         (folder / lookups.LOOKUPS_FILE).write_text(json.dumps(
-            lookups.build(panel, toy_weather(), toy_delays())))
+            lookups.build(panel, toy_weather(), toy_delays(), *toy_reference())))
         cls.client_context = TestClient(create_app(folder))
         cls.client = cls.client_context.__enter__()
 
@@ -179,6 +207,20 @@ class ApiTests(unittest.TestCase):
     def test_routes(self):
         body = self.client.get("/routes", params={"mode": "bus"}).json()
         self.assertEqual([r["route_key"] for r in body["routes"]], ["bus:29", "bus:7"])
+        # bus 7 has no bus name, so it takes streetcar 7's
+        self.assertEqual([r["name"] for r in body["routes"]], ["Dufferin", "Seven"])
+
+    def test_stations(self):
+        body = self.client.get("/stations", params={"mode": "bus"}).json()
+        self.assertEqual(body["mode"], "bus")
+        self.assertEqual([s["station"] for s in body["stations"]],
+                         ["KENNEDY", "BLOOR-YONGE", "DUFFERIN", "UNION"])
+        dufferin = body["stations"][2]
+        self.assertEqual((dufferin["delays"], dufferin["top_cause"]), (1, "Operations"))
+        self.assertEqual(body["stations"][3]["delays"], 0)
+        self.assertEqual(body["lines"]["BD"], ["DUFFERIN", "BLOOR-YONGE", "KENNEDY"])  # west-east
+        self.assertEqual(body["lines"]["YU"], ["UNION", "BLOOR-YONGE"])
+        self.assertEqual(self.client.get("/stations", params={"mode": "x"}).status_code, 422)
 
     def test_hotspots(self):
         body = self.client.get("/hotspots", params={"mode": "subway", "limit": 1}).json()

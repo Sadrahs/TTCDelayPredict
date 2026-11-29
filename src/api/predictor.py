@@ -24,6 +24,10 @@ class UnknownRoute(LookupError):
     """The route is not modeled, or was not running at the end of the data."""
 
 
+class MissingLookup(LookupError):
+    """The lookups file predates a table the request needs; rebuild it."""
+
+
 def hour_start(when):
     """The Toronto clock hour containing `when`. Naive times are Toronto local time; a time in
     the spring-forward gap moves to the next valid hour, and an ambiguous fall-back time is
@@ -48,7 +52,23 @@ class Predictor:
 
     def routes(self):
         return [{"route_key": key, "mode": r["mode"], "route": r["route"],
-                 "rate_28d": r["rate_28d"]} for key, r in sorted(self.rates["routes"].items())]
+                 "name": r.get("name"), "rate_28d": r["rate_28d"]}
+                for key, r in sorted(self.rates["routes"].items())]
+
+    def stations(self, mode):
+        """Every subway station with its lines, coordinates, and recorded delays for `mode`
+        (zero when none were recorded)."""
+        table = self.lookups.get("stations")
+        if table is None:
+            raise MissingLookup("Station data is missing; rebuild the lookups with "
+                                "python -m src.api.lookups")
+        spots = self.lookups["hotspots"]
+        empty = {"delays": 0, "delay_minutes": 0, "median_minutes": None, "top_cause": None}
+        delays = table["delays"][mode]
+        return {"mode": mode, "period_start": spots["period"]["start"],
+                "period_end": spots["period"]["end"], "lines": table["lines"],
+                "stations": [{**s, **delays.get(s["station"], empty)}
+                             for s in table["stations"]]}
 
     def weather_features(self, weather, local_hour):
         """Model weather columns, and the readings that fell back to typical values."""
