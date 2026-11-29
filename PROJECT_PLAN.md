@@ -56,9 +56,9 @@ Predict the likelihood and length of TTC delays in Toronto from route/station, t
 
 ### Phase 8: Deploy and polish (days 25-28)
 - [x] Dockerfile (API only, `requirements-api.txt`, non-root, health check; deployable models committed)
-- [ ] Deploy API (Render/Railway) and front-end (Vercel/Netlify): `render.yaml` Blueprint ready for both on Render; needs connecting in Render
+- [x] Deploy API (Render/Railway) and front-end (Vercel/Netlify): both on Render via the `render.yaml` Blueprint (https://ttc-delay-web.onrender.com)
 - [x] GitHub Actions to run tests (`.github/workflows/tests.yml`: pytest, Vitest and build, Docker smoke test)
-- [ ] Final README: screenshots, results table, live link, limitations (done except the live link)
+- [x] Final README: screenshots, results table, live link, limitations
 
 ---
 

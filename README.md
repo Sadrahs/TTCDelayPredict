@@ -6,7 +6,7 @@ Predict the likelihood and duration of TTC delays in Toronto using route or stat
 
 Riders pick a route or subway station and a time, and see the chance of a delay that hour compared with the route's usual rate, plus how long a delay typically lasts. Analysts see where delays happen most and why.
 
-**Live demo:** not deployed yet (see [Deploy](#deploy)).
+**Live demo:** [ttc-delay-web.onrender.com](https://ttc-delay-web.onrender.com) (API: [ttc-delay-api.onrender.com/docs](https://ttc-delay-api.onrender.com/docs)). Hosted on Render's free plan: after 15 idle minutes the API sleeps, and the first request takes about 30 seconds.
 
 | Trip check | Delay hotspots |
 |---|---|
