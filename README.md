@@ -1,12 +1,22 @@
 # TTC Delay Predictor
 
+[![tests](https://github.com/Sadrahs/TTCDelayPredict/actions/workflows/tests.yml/badge.svg)](https://github.com/Sadrahs/TTCDelayPredict/actions/workflows/tests.yml)
+
 Predict the likelihood and duration of TTC delays in Toronto using route or station, time, and weather.
 
-The planned rider experience provides advice such as “leave 10 minutes earlier.” An analyst dashboard will show delay hotspots and common causes.
+Riders pick a route or subway station and a time, and see the chance of a delay that hour compared with the route's usual rate, plus how long a delay typically lasts. Analysts see where delays happen most and why.
+
+**Live demo:** not deployed yet (see [Deploy](#deploy)).
+
+| Trip check | Delay hotspots |
+|---|---|
+| ![Trip check: 19% chance of a delay on 504 King, 1.3 times the usual rate](docs/screenshots/trip-check.jpg) | ![Hotspots: delay totals and a map of delays by subway station](docs/screenshots/hotspots-map.jpg) |
+
+![Ranked delays by station, route, and cause](docs/screenshots/hotspots-charts.jpg)
 
 ## Status
 
-Data collection, cleaning, exploratory analysis, feature engineering, and modeling are complete for 2022–2024. Trained models predict delay probability and typical delay minutes for each route and hour, served by a FastAPI backend, with a React front-end for checking a trip and exploring delay hotspots on a map. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the roadmap.
+Complete for 2022–2024 data: download, cleaning, exploratory analysis, features, and models (LightGBM, tested on 2024), served by a FastAPI backend and a React front-end, packaged with Docker, and tested in GitHub Actions. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the phases.
 
 ## Stack
 
@@ -14,12 +24,13 @@ Data collection, cleaning, exploratory analysis, feature engineering, and modeli
 - LightGBM for gradient boosting, SHAP for explanations, imbalanced-learn for the SMOTE comparison
 - FastAPI and Pydantic for the prediction API
 - React and Leaflet for the interface and hotspot map
-- pytest, Docker, and GitHub Actions for testing and delivery
+- pytest, Vitest, Docker, and GitHub Actions for testing and delivery; Render for hosting
 
-## Planned data
+## Data
 
 - Toronto Open Data TTC subway, bus, and streetcar delay logs
 - Environment Canada historical hourly and daily weather
+- TTC GTFS schedule feed, for station coordinates and route names
 
 Raw downloads belong in `data/raw/` and are excluded from Git.
 
@@ -30,6 +41,8 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
+
+`requirements-api.txt` lists only what the API needs at runtime; `requirements.txt` adds the data pipeline, notebooks, and tests.
 
 Use Python 3.11 or newer and install `curl` (included on macOS; available through Linux package managers). On macOS, LightGBM also needs OpenMP: `brew install libomp`.
 
@@ -125,7 +138,7 @@ All lag features use strictly earlier hours. TTC open data is published monthly,
 python -m src.models.train
 ```
 
-This trains every model in about 9 minutes on a laptop and writes `src/models/saved/` (excluded from Git):
+This trains every model in about 9 minutes on a laptop and writes `src/models/saved/`. The deployable files below are committed (about 5 MB) so the API image builds from the repository; other outputs stay out of Git.
 
 - `delay_classifier.joblib`: Task A, the probability that a route-hour has a delay
 - `delay_minutes.joblib`: Task B, the typical (median) length of a delay
@@ -254,12 +267,37 @@ npm run dev        # http://localhost:5173, forwards /api to the API at 127.0.0.
 
 The map uses OpenStreetMap's standard tiles, which suit light use with attribution. For a busy deployment, set `VITE_TILE_URL` to another tile provider. `npm run build` writes a static site to `frontend/dist/`; set `VITE_API_URL` to the deployed API's URL (see `frontend/.env.example`).
 
+## Docker
+
+The `Dockerfile` packages the API with the committed models and lookups:
+
+```sh
+docker build -t ttc-delay-api .
+docker run --rm -p 8000:8000 ttc-delay-api           # http://localhost:8000/docs
+```
+
+The image installs `requirements-api.txt` only, runs as a non-root user, and reports its health from `GET /health`. It honours `PORT` (set by most hosts) and `CORS_ORIGINS`. Rebuild it after retraining or rebuilding the lookups.
+
+## Deploy
+
+[`render.yaml`](render.yaml) is a Render Blueprint for both parts, on Render's free plan:
+
+1. In Render, choose **New > Blueprint** and connect this GitHub repository.
+2. Render creates `ttc-delay-api` (Docker web service) and `ttc-delay-web` (static site) and prompts for two values:
+   - `CORS_ORIGINS`: the static site's URL, for example `https://ttc-delay-web.onrender.com`
+   - `VITE_API_URL`: the API's URL, for example `https://ttc-delay-api.onrender.com`
+3. Both redeploy on every push to `main`.
+
+Free web services sleep after 15 idle minutes, so the first request afterwards takes about 30 seconds. The front-end is a plain static build (`frontend/dist/`) and can be hosted anywhere else, such as Netlify or Vercel, with the same `VITE_API_URL` build variable.
+
 ## Tests
 
 ```sh
 python -m pytest            # or: python -m unittest discover -s tests -v
 cd frontend && npm test     # front-end (Vitest)
 ```
+
+GitHub Actions ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)) runs both suites on every push and pull request, builds the front-end, and builds the Docker image and checks that it serves `/health`, `/predict`, and `/stations`.
 
 The Python tests run offline and cover the downloader, the cleaning rules, the weather merge, holiday rules, the route-hour panel, leak-free lag features, the metrics, the time split, SMOTE resampling, an end-to-end training run on synthetic data, GTFS stop-to-station matching, the API lookups, request time handling (including daylight-saving edges), validation, and every endpoint against toy models. The front-end tests cover the display helpers, the API client's error handling, the trip form (including the station-to-line mapping), the result card, and the bar chart.
 
@@ -269,3 +307,6 @@ The Python tests run offline and cover the downloader, the cleaning rules, the w
 - The delay-minutes model predicts the median and under-predicts the average by about 9 minutes, because long diversions are not predictable from route, time, and weather. "Leave X minutes earlier" advice needs an upper quantile, not the median.
 - Weather comes from one station (Pearson) and describes conditions there, not across the city.
 - Historical incident reporting may be incomplete, and recorded incident duration may differ from an individual rider's added travel time.
+- The deployed base rates end on 2024-12-31, the last day of the training data. Predictions for today use those rates, and routes that started later (such as Lines 5 and 6) cannot be predicted. The downloader handles the annual archives through 2024; newer data comes as combined files it does not yet read.
+- Subway predictions cover a whole line during the hour, not a single station or direction.
+- The front-end does not fetch weather forecasts. Leaving weather blank assumes a typical, dry hour for that month and time.

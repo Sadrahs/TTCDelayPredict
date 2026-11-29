@@ -55,10 +55,10 @@ Predict the likelihood and length of TTC delays in Toronto from route/station, t
 - [x] Vitest tests for the form, result card, chart, and API client
 
 ### Phase 8: Deploy and polish (days 25-28)
-- [ ] Dockerfile
-- [ ] Deploy API (Render/Railway) and front-end (Vercel/Netlify)
-- [ ] GitHub Actions to run tests
-- [ ] Final README: screenshots, results table, live link, limitations
+- [x] Dockerfile (API only, `requirements-api.txt`, non-root, health check; deployable models committed)
+- [ ] Deploy API (Render/Railway) and front-end (Vercel/Netlify): `render.yaml` Blueprint ready for both on Render; needs connecting in Render
+- [x] GitHub Actions to run tests (`.github/workflows/tests.yml`: pytest, Vitest and build, Docker smoke test)
+- [ ] Final README: screenshots, results table, live link, limitations (done except the live link)
 
 ---
 
@@ -69,7 +69,9 @@ ttc-delay-predictor/
 ├── README.md
 ├── PROJECT_PLAN.md
 ├── requirements.txt
+├── requirements-api.txt
 ├── Dockerfile
+├── render.yaml
 ├── .github/workflows/tests.yml
 ├── data/
 │   ├── raw/            # downloaded CSVs (gitignored)

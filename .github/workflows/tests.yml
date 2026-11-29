@@ -1,0 +1,62 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-api.txt
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ttc-delay-api .
+      - name: Smoke test the image with the committed models
+        run: |
+          docker run -d --name api -p 8000:8000 ttc-delay-api
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
+          curl -sf localhost:8000/health
+          curl -sf -X POST localhost:8000/predict -H 'Content-Type: application/json' \
+            -d '{"mode": "streetcar", "route": "504", "datetime": "2025-01-15T08:30:00"}' \
+            | python3 -c 'import json, sys; r = json.load(sys.stdin); assert 0 < r["delay_probability"] < 1, r; print(r)'
+          curl -sf "localhost:8000/stations?mode=subway" \
+            | python3 -c 'import json, sys; assert len(json.load(sys.stdin)["stations"]) == 75'
+      - if: failure()
+        run: docker logs api

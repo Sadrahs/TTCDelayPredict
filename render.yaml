@@ -1,0 +1,31 @@
+# Render Blueprint: the API as a Docker web service and the front-end as a static site.
+# In Render: New > Blueprint, pick this repository, then fill in the two prompted values:
+#   CORS_ORIGINS  the static site's URL, e.g. https://ttc-delay-web.onrender.com
+#   VITE_API_URL  the API's URL, e.g. https://ttc-delay-api.onrender.com
+# Free web services sleep after 15 idle minutes; the first request afterwards takes ~30 s.
+services:
+  - type: web
+    name: ttc-delay-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: CORS_ORIGINS
+        sync: false
+
+  - type: web
+    name: ttc-delay-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    autoDeploy: true
+    envVars:
+      - key: VITE_API_URL
+        sync: false
+    headers:
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable

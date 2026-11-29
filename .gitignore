@@ -13,7 +13,13 @@ htmlcov/
 # Data and trained model artifacts
 /data/raw/
 /data/processed/
-/src/models/saved/
+# Trained models: only the deployable bundles, lookups, and metrics are committed (about 5 MB),
+# so the API image can be built from the repository.
+/src/models/saved/*
+!/src/models/saved/delay_classifier.joblib
+!/src/models/saved/delay_minutes.joblib
+!/src/models/saved/api_lookups.json
+!/src/models/saved/metrics.json
 
 # Notebooks
 .ipynb_checkpoints/
